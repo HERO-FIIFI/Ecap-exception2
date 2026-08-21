@@ -1,0 +1,187 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", "Segoe UI", sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", "Consolas", monospace;
+
+  --color-ink-950: #070d09;
+  --color-ink-900: #0a120d;
+  --color-ink-850: #0d1712;
+  --color-ink-800: #111e17;
+  --color-ink-700: #182b20;
+  --color-line: #22392c;
+  --color-line-soft: #1a2c22;
+
+  --color-mist: #e9f4ec;
+  --color-fog: #8aa394;
+  --color-moss: #5d7a68;
+
+  --color-leaf: #3ecf8e;
+  --color-leaf-deep: #1d8f5f;
+  --color-leaf-dim: #173527;
+
+  --color-flare: #e8695c;
+  --color-flare-dim: #3a1f1c;
+  --color-gold: #e8b34b;
+  --color-gold-dim: #39301a;
+  --color-skyx: #7fb3d8;
+}
+
+html {
+  color-scheme: dark;
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-body);
+  background-color: var(--color-ink-900);
+  color: var(--color-mist);
+  background-image:
+    linear-gradient(rgba(62, 207, 142, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(62, 207, 142, 0.045) 1px, transparent 1px),
+    radial-gradient(1100px 560px at 85% -8%, rgba(62, 207, 142, 0.075), transparent 62%),
+    radial-gradient(900px 520px at -12% 108%, rgba(232, 179, 75, 0.05), transparent 60%);
+  background-size: 46px 46px, 46px 46px, auto, auto;
+  background-attachment: fixed;
+}
+
+::selection {
+  background: rgba(62, 207, 142, 0.32);
+  color: #eafff3;
+}
+
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* ---------- marching ants (Excel selection) ---------- */
+.ants {
+  background-image:
+    repeating-linear-gradient(90deg, var(--ant, #3ecf8e) 0 7px, transparent 7px 14px),
+    repeating-linear-gradient(90deg, var(--ant, #3ecf8e) 0 7px, transparent 7px 14px),
+    repeating-linear-gradient(0deg, var(--ant, #3ecf8e) 0 7px, transparent 7px 14px),
+    repeating-linear-gradient(0deg, var(--ant, #3ecf8e) 0 7px, transparent 7px 14px);
+  background-size: 14px 2px, 14px 2px, 2px 14px, 2px 14px;
+  background-position: 0 0, 0 100%, 0 0, 100% 0;
+  background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+  animation: ants-march 0.55s linear infinite;
+}
+@keyframes ants-march {
+  to { background-position: 14px 0, -14px 100%, 0 -14px, 100% 14px; }
+}
+
+/* ---------- drifting "selected cell" sprites ---------- */
+.drift-cell {
+  position: absolute;
+  border: 1.5px solid rgba(62, 207, 142, 0.22);
+  background: rgba(62, 207, 142, 0.03);
+  pointer-events: none;
+}
+.drift-cell::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 7px;
+  height: 7px;
+  background: rgba(62, 207, 142, 0.65);
+  border: 1.5px solid var(--color-ink-900);
+}
+@keyframes drift-a {
+  0%   { transform: translate(0, 0); }
+  38%  { transform: translate(46px, -28px); }
+  72%  { transform: translate(-24px, 20px); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes drift-b {
+  0%   { transform: translate(0, 0); }
+  45%  { transform: translate(-52px, 34px); }
+  80%  { transform: translate(30px, -16px); }
+  100% { transform: translate(0, 0); }
+}
+
+/* ---------- column-letter glider strip ---------- */
+@keyframes glide {
+  0%, 9%   { left: calc(100% / 26 * 2); }
+  12%, 24% { left: calc(100% / 26 * 7); }
+  27%, 41% { left: calc(100% / 26 * 13); }
+  44%, 58% { left: calc(100% / 26 * 19); }
+  61%, 77% { left: calc(100% / 26 * 23); }
+  80%, 100%{ left: calc(100% / 26 * 5); }
+}
+.col-glider {
+  animation: glide 16s steps(1, end) infinite;
+}
+
+/* ---------- reveals & entrances ---------- */
+.reveal {
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+.reveal.in {
+  opacity: 1;
+  transform: none;
+}
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: none; }
+}
+.rise-in { animation: rise-in 0.5s cubic-bezier(0.22, 0.8, 0.3, 1) both; }
+
+@keyframes pop-in {
+  0%   { opacity: 0; transform: scale(0.94) translateY(8px); }
+  100% { opacity: 1; transform: none; }
+}
+.pop-in { animation: pop-in 0.45s cubic-bezier(0.22, 0.8, 0.3, 1) both; }
+
+/* ---------- console / status ---------- */
+@keyframes caret-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+.caret::after {
+  content: "▋";
+  margin-left: 2px;
+  color: var(--color-leaf);
+  animation: caret-blink 1s steps(1) infinite;
+}
+@keyframes led-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(62, 207, 142, 0.55); }
+  60%      { box-shadow: 0 0 0 6px rgba(62, 207, 142, 0); }
+}
+.led-on { animation: led-pulse 1.8s ease-out infinite; }
+
+@keyframes log-in {
+  from { opacity: 0; transform: translateX(-8px); }
+  to   { opacity: 1; transform: none; }
+}
+.log-in { animation: log-in 0.3s ease-out both; }
+
+/* ---------- running button stripes ---------- */
+.stripes {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.16) 0 10px,
+    transparent 10px 20px
+  );
+  animation: stripe-slide 0.7s linear infinite;
+}
+@keyframes stripe-slide { to { background-position: 28px 0; } }
+
+/* ---------- scrollbars ---------- */
+.grid-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+.grid-scroll::-webkit-scrollbar-track { background: var(--color-ink-850); }
+.grid-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-line);
+  border: 2px solid var(--color-ink-850);
+}
+.grid-scroll::-webkit-scrollbar-thumb:hover { background: #2f4d3b; }
+.grid-scroll { scrollbar-color: #22392c #0d1712; scrollbar-width: thin; }
+
+/* ---------- focus ---------- */
+:focus-visible {
+  outline: 2px solid rgba(62, 207, 142, 0.7);
+  outline-offset: 2px;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.8) sepia(0.3) hue-rotate(80deg);
+  cursor: pointer;
+}
