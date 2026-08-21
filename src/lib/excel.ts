@@ -10,16 +10,17 @@ export interface SheetData {
 }
 
 export interface CompareResult {
+  source: "local" | "server";
   missing: Row[];
   matched: number;
   filteredTotal: number;
-  baselineTotal: number;
-  comparisonTotal: number;
-  skippedDates: number;
-  duplicateKeys: number;
+  baselineTotal?: number;
+  comparisonTotal?: number;
+  skippedDates?: number;
+  duplicateKeys?: number;
   headers: string[];
-  keyCol: string;
-  dateCol: string;
+  keyCol?: string;
+  dateCol?: string;
   thresholdLabel: string;
   matchRate: number;
 }
@@ -170,6 +171,7 @@ export function compareSheets(
 
   const matched = filtered.length - missing.length;
   return {
+    source: "local",
     missing,
     matched,
     filteredTotal: filtered.length,
@@ -220,11 +222,11 @@ export function buildDemoWorkbooks(): { baseline: Uint8Array; comparison: Uint8A
   const baseRows: Row[] = [];
   for (let i = 0; i < 48; i++) {
     baseRows.push({
-      "Exception ID": `EXC-${1001 + i}`,
+      ID: `EXC-${1001 + i}`,
       Account: `ACCT-${1000 + Math.floor(rand() * 9000)}`,
       Description: DESCS[Math.floor(rand() * DESCS.length)],
       Amount: Math.round((rand() * 96000 + 120) * 100) / 100,
-      "Opened Date": randomDate(rand),
+      "Open Date": randomDate(rand),
       Owner: OWNERS[Math.floor(rand() * OWNERS.length)],
       Status: rand() > 0.82 ? "Pending review" : "Open",
     });
@@ -235,21 +237,21 @@ export function buildDemoWorkbooks(): { baseline: Uint8Array; comparison: Uint8A
   const compRows: Row[] = baseRows
     .filter((_, i) => !dropIdx.has(i))
     .map((r) => ({
-      "Ref ID": r["Exception ID"],
+      ID: r.ID,
       Account: r.Account,
       Description: r.Description,
       Amount: r.Amount,
-      "Date Opened": r["Opened Date"],
+      "Open Date": r["Open Date"],
       Owner: r.Owner,
       Status: "Cleared",
     }));
   for (let i = 0; i < 3; i++) {
     compRows.push({
-      "Ref ID": `EXC-${1060 + i}`,
+      ID: `EXC-${1060 + i}`,
       Account: `ACCT-${1000 + Math.floor(rand() * 9000)}`,
       Description: DESCS[Math.floor(rand() * DESCS.length)],
       Amount: Math.round((rand() * 40000 + 500) * 100) / 100,
-      "Date Opened": randomDate(rand),
+      "Open Date": randomDate(rand),
       Owner: OWNERS[Math.floor(rand() * OWNERS.length)],
       Status: "Cleared",
     });

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import DropZone from "./components/DropZone";
 import MappingPanel, { type Phase } from "./components/MappingPanel";
 import StatsRail from "./components/StatsRail";
@@ -21,6 +21,7 @@ import {
   type CompareResult,
   type SheetData,
 } from "./lib/excel";
+import { probeServer, runServerCompare, type Engine } from "./lib/server";
 
 interface Slot {
   file: File | null;
@@ -54,6 +55,8 @@ export default function App() {
   const [consoleError, setConsoleError] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [serverOnline, setServerOnline] = useState<boolean | null>(null);
+  const [engine, setEngine] = useState<Engine>("local");
 
   const logId = useRef(0);
   const resultsRef = useRef<HTMLDivElement>(null);
@@ -76,6 +79,25 @@ export default function App() {
     setToast(msg);
     window.setTimeout(() => setToast(null), 2800);
   }, []);
+
+  // Auto-detect the Flask backend; arm the server engine when it answers.
+  useEffect(() => {
+    let alive = true;
+    probeServer().then((ok) => {
+      if (!alive) return;
+      setServerOnline(ok);
+      setEngine(ok ? "server" : "local");
+      log(
+        ok
+          ? "Flask backend detected at /compare — SERVER engine armed"
+          : "no backend at /compare — running on the LOCAL in-browser engine",
+        ok ? "ok" : "info"
+      );
+    });
+    return () => {
+      alive = false;
+    };
+  }, [log]);
 
   /* ---------------- file intake ---------------- */
 
@@ -169,8 +191,67 @@ export default function App() {
     [log]
   );
 
-  const handleRun = () => {
-    if (base.data && comp.data) runPipeline(base.data, comp.data, keyCol, dateCol, compKeyCol, threshold);
+  const runServerFlow = useCallback(
+    async (bf: File, cf: File, th: string) => {
+      setConsoleError(null);
+      setPhase("running");
+      setResult(null);
+      log(`── server run · POST /compare · cutoff ${fmtDate(parseThreshold(th))} ──`);
+      const t0 = performance.now();
+      try {
+        log(`uploading "${bf.name}" + "${cf.name}" (${((bf.size + cf.size) / 1024).toFixed(1)} KB)…`);
+        await wait(220);
+        const resp = await runServerCompare(bf, cf, th);
+        const ms = Math.round(performance.now() - t0);
+        const matched = Math.max(0, resp.total_filtered - resp.missing_count);
+        const union: string[] = [];
+        for (const it of resp.missing_items)
+          for (const k of Object.keys(it)) if (!union.includes(k)) union.push(k);
+        log(
+          `Flask responded in ${ms} ms — ${resp.total_filtered.toLocaleString()} in scope, ${resp.missing_count.toLocaleString()} missing`,
+          resp.missing_count ? "warn" : "ok"
+        );
+        log(`server applied backend column config (ID · Status="open" · Date < cutoff)`);
+        setResult({
+          source: "server",
+          missing: resp.missing_items,
+          filteredTotal: resp.total_filtered,
+          baselineTotal: resp.total_baseline,
+          comparisonTotal: resp.total_comparison,
+          matched,
+          matchRate: resp.total_filtered > 0 ? matched / resp.total_filtered : 1,
+          headers: union.length ? union : ["ID"],
+          thresholdLabel: fmtDate(parseThreshold(th)),
+        });
+        setPhase("done");
+        window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "server error";
+        setConsoleError(
+          `Flask /compare failed — ${msg}. Is the backend running? Switch to the LOCAL engine to diff in-browser instead.`
+        );
+        setPhase("ready");
+        log(`server run failed — ${msg}`, "err");
+      }
+    },
+    [log]
+  );
+
+  const executeRun = () => {
+    if (phase === "running") return;
+    if (engine === "server") {
+      if (!base.file || !comp.file) {
+        setConsoleError("The SERVER engine uploads real workbook files — both slots need one.");
+        return;
+      }
+      if (!threshold) {
+        setConsoleError("Set the date threshold before running.");
+        return;
+      }
+      runServerFlow(base.file, comp.file, threshold);
+    } else if (base.data && comp.data) {
+      runPipeline(base.data, comp.data, keyCol, dateCol, compKeyCol, threshold);
+    }
   };
 
   /* ---------------- demo session ---------------- */
@@ -193,7 +274,17 @@ export default function App() {
     setPhase("ready");
     log(`demo baseline loaded — ${b.rows.length} rows · key "${k}", date "${d}"`, "ok");
     log(`demo comparison loaded — ${c.rows.length} rows · key "${ck}"`, "ok");
-    runPipeline(b, c, k, d, ck, "2026-04-01");
+    if (engine === "server") {
+      const xlsxType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+      const bFile = new File([demo.baseline.buffer as ArrayBuffer], "ecap_baseline_demo.xlsx", { type: xlsxType });
+      const cFile = new File([demo.comparison.buffer as ArrayBuffer], "cleared_items_demo.xlsx", { type: xlsxType });
+      setBase((s) => ({ ...s, file: bFile }));
+      setComp((s) => ({ ...s, file: cFile }));
+      log("demo workbooks materialized as files — uploading to Flask");
+      runServerFlow(bFile, cFile, "2026-04-01");
+    } else {
+      runPipeline(b, c, k, d, ck, "2026-04-01");
+    }
   };
 
   const resetAll = () => {
@@ -208,7 +299,10 @@ export default function App() {
     log("session cleared", "warn");
   };
 
-  const canRun = !!base.data && !!comp.data && !!threshold && phase !== "running";
+  const canRun =
+    phase !== "running" &&
+    !!threshold &&
+    (engine === "server" ? !!base.file && !!comp.file : !!base.data && !!comp.data);
   const phaseLabel = phase === "idle" ? "IDLE" : phase === "ready" ? "ARMED" : phase === "running" ? "RUNNING" : "COMPLETE";
   const phaseColor = phase === "running" ? "bg-gold" : phase === "done" ? "bg-leaf" : phase === "ready" ? "bg-leaf" : "bg-moss";
 
@@ -240,6 +334,17 @@ export default function App() {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <span
+              className="flex items-center gap-2 border border-line bg-ink-850 px-3 py-1.5 font-mono text-[11px] tracking-widest text-fog"
+              title="Flask backend probe (GET /api/health)"
+            >
+              <i
+                className={`h-2 w-2 rounded-full ${
+                  serverOnline === null ? "bg-gold led-on" : serverOnline ? "bg-leaf" : "bg-moss"
+                }`}
+              />
+              API {serverOnline === null ? "PROBING" : serverOnline ? "ONLINE" : "OFFLINE"}
+            </span>
             <span className="flex items-center gap-2 border border-line bg-ink-850 px-3 py-1.5 font-mono text-[11px] tracking-widest text-fog">
               <i className={`h-2 w-2 rounded-full ${phaseColor} ${phase !== "idle" ? "led-on" : ""}`} />
               {phaseLabel}
@@ -366,7 +471,14 @@ export default function App() {
             setThreshold={setThreshold}
             phase={phase}
             canRun={canRun}
-            onRun={handleRun}
+            onRun={executeRun}
+            engine={engine}
+            serverOnline={serverOnline}
+            onEngineChange={(e) => {
+              setEngine(e);
+              setConsoleError(null);
+              log(`engine → ${e === "server" ? "Flask /compare (server)" : "local in-browser"}`);
+            }}
           />
         </section>
 
@@ -386,9 +498,30 @@ export default function App() {
                     {result.missing.length > 0 ? "Exceptions missing from comparison" : "Fully reconciled — nothing missing"}
                   </h3>
                   <p className="mt-1.5 font-mono text-[11px] text-moss">
-                    baseline <span className="text-fog">{result.baselineTotal.toLocaleString()} rows</span> · comparison{" "}
-                    <span className="text-fog">{result.comparisonTotal.toLocaleString()} rows</span> · key{" "}
-                    <span className="text-fog">"{result.keyCol}" ↔ "{compKeyCol}"</span>
+                    engine{" "}
+                    <span className="text-fog">{result.source === "server" ? "flask /compare" : "local sheetjs"}</span>
+                    {result.baselineTotal != null && (
+                      <>
+                        {" "}
+                        · baseline <span className="text-fog">{result.baselineTotal.toLocaleString()} rows</span>
+                      </>
+                    )}
+                    {result.comparisonTotal != null && (
+                      <>
+                        {" "}
+                        · comparison <span className="text-fog">{result.comparisonTotal.toLocaleString()} rows</span>
+                      </>
+                    )}
+                    {result.keyCol && (
+                      <>
+                        {" "}
+                        · key{" "}
+                        <span className="text-fog">
+                          "{result.keyCol}"
+                          {result.source === "local" && compKeyCol ? ` ↔ "${compKeyCol}"` : ""}
+                        </span>
+                      </>
+                    )}
                   </p>
                 </div>
                 {result.missing.length > 0 && (
@@ -431,7 +564,7 @@ export default function App() {
                     <p className="font-display text-lg font-bold text-leaf">All clear before {result.thresholdLabel}</p>
                     <p className="mt-1 font-body text-sm text-fog">
                       All {result.filteredTotal.toLocaleString()} in-scope baseline items were found in the comparison file.
-                      {result.skippedDates > 0 && ` (${result.skippedDates} rows skipped — unparseable dates.)`}
+                      {(result.skippedDates ?? 0) > 0 && ` (${result.skippedDates} rows skipped — unparseable dates.)`}
                     </p>
                   </div>
                 </div>
@@ -442,11 +575,14 @@ export default function App() {
 
         {/* ============ footer ============ */}
         <footer className="border-t border-line-soft py-7">
-          <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-[10.5px] tracking-wider text-moss">
-            <span>EXCEPTION CHECKER · XLS-DIFF v2.0</span>
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 font-mono text-[10.5px] tracking-wider text-moss">
+            <span>EXCEPTION CHECKER · XLS-DIFF v2.1</span>
+            <span className="text-fog/70">
+              BACKEND · cd backend → pip install -r requirements.txt → python app.py (serves this UI + /compare)
+            </span>
             <span className="flex items-center gap-2">
               <i className="h-1.5 w-1.5 rounded-full bg-leaf" />
-              100% client-side — workbooks never leave your browser
+              LOCAL engine never uploads · SERVER engine posts to your own Flask
             </span>
           </div>
         </footer>

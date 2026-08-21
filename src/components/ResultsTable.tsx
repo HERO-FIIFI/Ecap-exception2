@@ -15,7 +15,7 @@ function cmp(a: unknown, b: unknown): number {
 
 export default function ResultsTable({ result }: { result: CompareResult }) {
   const [query, setQuery] = useState("");
-  const [sortCol, setSortCol] = useState<string>(result.dateCol);
+  const [sortCol, setSortCol] = useState<string>(result.dateCol ?? result.headers[0] ?? "");
   const [sortDir, setSortDir] = useState<1 | -1>(1);
 
   const rows = useMemo(() => {

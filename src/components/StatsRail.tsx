@@ -16,8 +16,8 @@ export default function StatsRail({ result, active }: { result: CompareResult; a
   const missing = useCountUp(result.missing.length, active);
   const filtered = useCountUp(result.filteredTotal, active);
   const matched = useCountUp(result.matched, active);
-  const skipped = useCountUp(result.skippedDates, active);
-  const dups = useCountUp(result.duplicateKeys, active);
+  const skipped = useCountUp(result.skippedDates ?? 0, active);
+  const dups = useCountUp(result.duplicateKeys ?? 0, active);
   const rate = useCountUp(Math.round(result.matchRate * 100), active);
 
   const [barOn, setBarOn] = useState(false);
@@ -58,8 +58,12 @@ export default function StatsRail({ result, active }: { result: CompareResult; a
       <div className="grid grid-cols-2 gap-3">
         <Stat label="BASELINE ROWS IN SCOPE" value={filtered} />
         <Stat label="MATCHED IN COMPARISON" value={matched} tone="leaf" />
-        <Stat label="UNPARSEABLE DATES SKIPPED" value={skipped} tone={skipped > 0 ? "gold" : "mist"} />
-        <Stat label="DUPLICATE BASELINE KEYS" value={dups} tone={dups > 0 ? "gold" : "mist"} />
+        {result.skippedDates != null && (
+          <Stat label="UNPARSEABLE DATES SKIPPED" value={skipped} tone={skipped > 0 ? "gold" : "mist"} />
+        )}
+        {result.duplicateKeys != null && (
+          <Stat label="DUPLICATE BASELINE KEYS" value={dups} tone={dups > 0 ? "gold" : "mist"} />
+        )}
         <div className="col-span-2 border border-line-soft bg-ink-850/80 px-4 py-3.5">
           <div className="flex items-baseline justify-between">
             <p className="font-mono text-[10px] font-semibold tracking-[0.2em] text-fog">RECONCILIATION RATE</p>

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { SheetData } from "../lib/excel";
+import type { Engine } from "../lib/server";
 
 export type Phase = "idle" | "ready" | "running" | "done";
 
@@ -17,6 +18,9 @@ interface Props {
   phase: Phase;
   canRun: boolean;
   onRun: () => void;
+  engine: Engine;
+  serverOnline: boolean | null;
+  onEngineChange: (e: Engine) => void;
 }
 
 function Field({
@@ -31,84 +35,164 @@ function Field({
   disabled?: boolean;
 }) {
   return (
-    <label className={`block ${disabled ? "opacity-40" : ""}`}>
-      <span className="mb-1.5 block font-mono text-[10px] font-semibold tracking-[0.22em] text-fog">{label}</span>
+    <label className={`block ${disabled ? "opacity-45 saturate-50" : ""}`}>
+      <span className="mb-1.5 flex items-baseline justify-between gap-2">
+        <span className="font-mono text-[11px] font-semibold tracking-[0.18em] text-fog">{label}</span>
+        {note && <span className="font-mono text-[10px] text-moss">{note}</span>}
+      </span>
       {children}
-      {note && <span className="mt-1.5 block font-mono text-[10px] text-moss">{note}</span>}
     </label>
   );
 }
 
 const selectCls =
-  "w-full appearance-none border border-line bg-ink-800 px-3 py-2.5 pr-9 font-mono text-[13px] text-mist transition-colors hover:border-moss focus:border-leaf outline-none " +
-  "bg-[url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2012%208%22%3E%3Cpath%20d%3D%22M1%201l5%205%205-5%22%20stroke%3D%22%238aa394%22%20stroke-width%3D%221.6%22%20fill%3D%22none%22/%3E%3C/svg%3E')] bg-no-repeat bg-[right_12px_center] bg-[length:12px]";
+  "w-full appearance-none border border-line bg-ink-950 px-3 py-2.5 pr-8 font-mono text-xs text-mist outline-none transition-colors focus:border-leaf disabled:cursor-not-allowed";
 
 export default function MappingPanel(p: Props) {
-  const { baseline, comparison } = p;
   const running = p.phase === "running";
+  const server = p.engine === "server";
 
   return (
-    <div className="border-t border-line-soft">
-      <div className="grid gap-5 px-5 py-5 sm:grid-cols-2 xl:grid-cols-4">
-        <Field label="Match key · baseline" note={baseline ? "auto-detected — override if needed" : "load baseline first"} disabled={!baseline}>
-          <select className={selectCls} value={p.keyCol} onChange={(e) => p.setKeyCol(e.target.value)} disabled={!baseline}>
-            {(baseline?.headers ?? []).map((h) => (
-              <option key={h} value={h}>{h}</option>
-            ))}
-          </select>
-        </Field>
+    <div className="border-t border-line-soft bg-ink-850/70">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-5 py-3">
+        <h3 className="font-mono text-[11px] font-semibold tracking-[0.24em] text-fog">DIFF CONFIG</h3>
+        <div className="flex items-center gap-1 border border-line bg-ink-950 p-1" role="tablist" aria-label="Diff engine">
+          <button
+            role="tab"
+            aria-selected={!server}
+            onClick={() => p.onEngineChange("local")}
+            disabled={running}
+            className={`px-3 py-1 font-mono text-[10.5px] font-semibold tracking-[0.14em] transition-all disabled:cursor-not-allowed ${
+              !server ? "bg-leaf-dim text-leaf shadow-[inset_0_0_0_1px_rgba(62,207,142,0.4)]" : "text-moss hover:text-fog"
+            }`}
+          >
+            LOCAL · BROWSER
+          </button>
+          <button
+            role="tab"
+            aria-selected={server}
+            onClick={() => p.onEngineChange("server")}
+            disabled={running || p.serverOnline !== true}
+            title={p.serverOnline === true ? "Flask backend detected at /compare" : "Start the Flask backend to enable"}
+            className={`flex items-center gap-2 px-3 py-1 font-mono text-[10.5px] font-semibold tracking-[0.14em] transition-all disabled:cursor-not-allowed ${
+              server ? "bg-leaf-dim text-leaf shadow-[inset_0_0_0_1px_rgba(62,207,142,0.4)]" : "text-moss hover:text-fog"
+            }`}
+          >
+            <i
+              className={`h-1.5 w-1.5 rounded-full ${
+                p.serverOnline === null ? "bg-gold led-on" : p.serverOnline ? "bg-leaf" : "bg-moss"
+              }`}
+            />
+            FLASK · /COMPARE
+          </button>
+        </div>
+      </div>
 
-        <Field label="Date column · baseline" note={baseline ? "rows on/after cutoff are ignored" : "load baseline first"} disabled={!baseline}>
-          <select className={selectCls} value={p.dateCol} onChange={(e) => p.setDateCol(e.target.value)} disabled={!baseline}>
-            {(baseline?.headers ?? []).map((h) => (
-              <option key={h} value={h}>{h}</option>
-            ))}
-          </select>
-        </Field>
-
-        <Field label="Match key · comparison" note={comparison ? "matched to baseline key by header" : "load comparison first"} disabled={!comparison}>
-          <select className={selectCls} value={p.compKeyCol} onChange={(e) => p.setCompKeyCol(e.target.value)} disabled={!comparison}>
-            {(comparison?.headers ?? []).map((h) => (
-              <option key={h} value={h}>{h}</option>
-            ))}
-          </select>
-        </Field>
-
-        <Field label="Date threshold" note="open items strictly before this date">
+      <div className="grid gap-4 px-5 py-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Field label="DATE THRESHOLD" note="rows before this date">
           <input
             type="date"
             value={p.threshold}
             onChange={(e) => p.setThreshold(e.target.value)}
-            className="w-full border border-line bg-ink-800 px-3 py-2.5 font-mono text-[13px] text-mist transition-colors hover:border-moss focus:border-leaf outline-none tnum"
+            disabled={running}
+            className="w-full border border-line bg-ink-950 px-3 py-2 font-mono text-xs text-mist outline-none transition-colors focus:border-leaf [color-scheme:dark]"
           />
+        </Field>
+        <Field
+          label="BASELINE KEY"
+          note={server ? undefined : p.keyCol ? "auto-detected" : undefined}
+          disabled={server}
+        >
+          <select
+            value={p.keyCol}
+            onChange={(e) => p.setKeyCol(e.target.value)}
+            disabled={running || server || !p.baseline}
+            className={selectCls}
+          >
+            {!p.baseline && <option value="">— load baseline —</option>}
+            {p.baseline?.headers.map((h) => (
+              <option key={h} value={h}>
+                {h}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field
+          label="BASELINE DATE COLUMN"
+          note={server ? undefined : p.dateCol ? "auto-detected" : undefined}
+          disabled={server}
+        >
+          <select
+            value={p.dateCol}
+            onChange={(e) => p.setDateCol(e.target.value)}
+            disabled={running || server || !p.baseline}
+            className={selectCls}
+          >
+            {!p.baseline && <option value="">— load baseline —</option>}
+            {p.baseline?.headers.map((h) => (
+              <option key={h} value={h}>
+                {h}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field
+          label="COMPARISON KEY"
+          note={server ? undefined : p.compKeyCol ? "matched" : undefined}
+          disabled={server}
+        >
+          <select
+            value={p.compKeyCol}
+            onChange={(e) => p.setCompKeyCol(e.target.value)}
+            disabled={running || server || !p.comparison}
+            className={selectCls}
+          >
+            {!p.comparison && <option value="">— load comparison —</option>}
+            {p.comparison?.headers.map((h) => (
+              <option key={h} value={h}>
+                {h}
+              </option>
+            ))}
+          </select>
         </Field>
       </div>
 
-      <div className="flex flex-col gap-3 border-t border-line-soft bg-ink-850/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="font-mono text-[11px] leading-relaxed text-moss">
-          {baseline && comparison ? (
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft px-5 py-4">
+        <p className="max-w-xl font-mono text-[10.5px] leading-relaxed text-moss">
+          {server ? (
             <>
-              <span className="text-leaf">▸ armed</span> — diff{" "}
-              <span className="tnum text-fog">{baseline.rows.length.toLocaleString()}</span> baseline rows against{" "}
-              <span className="tnum text-fog">{comparison.rows.length.toLocaleString()}</span> comparison rows
+              SERVER engine posts both files to Flask and applies the backend column config —{" "}
+              <span className="text-fog">ID · Status = "open" · Date &lt; cutoff</span>. Edit{" "}
+              <span className="text-fog">backend/app.py</span> to change it.
             </>
           ) : (
-            <>load both workbooks to arm the diff</>
+            <>
+              LOCAL engine diffs entirely in your browser — nothing is uploaded. Only baseline rows dated before the
+              threshold are checked against the comparison keys.
+            </>
           )}
         </p>
         <button
           onClick={p.onRun}
-          disabled={!p.canRun || running}
-          className={`
-            group relative overflow-hidden px-8 py-3.5 font-display text-sm font-bold tracking-[0.14em] transition-all duration-200
-            ${running
-              ? "stripes cursor-wait bg-leaf-deep text-ink-950"
-              : p.canRun
-                ? "bg-leaf text-ink-950 hover:-translate-y-0.5 hover:shadow-[0_10px_30px_-8px_rgba(62,207,142,0.5)] active:translate-y-0"
-                : "cursor-not-allowed bg-ink-700 text-moss"}
-          `}
+          disabled={!p.canRun}
+          className="group relative flex items-center gap-3 border border-leaf/60 bg-leaf-dim px-6 py-3 font-mono text-xs font-bold tracking-[0.2em] text-leaf transition-all duration-200 hover:-translate-y-0.5 hover:bg-leaf hover:text-ink-950 hover:shadow-[0_12px_30px_-10px_rgba(62,207,142,0.5)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0"
         >
-          {running ? "DIFFING WORKBOOKS…" : p.phase === "done" ? "RE-RUN DIFF ▸" : "RUN EXCEPTION DIFF ▸"}
+          {running ? (
+            <>
+              <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 animate-spin" fill="none" aria-hidden>
+                <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="2" opacity="0.25" />
+                <path d="M14 8a6 6 0 0 0-6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+              {server ? "SERVER DIFFING…" : "DIFFING…"}
+            </>
+          ) : (
+            <>
+              <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" fill="none" aria-hidden>
+                <path d="M2 8h10M9 4.5L12.5 8 9 11.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              {server ? "RUN SERVER DIFF" : "RUN EXCEPTION DIFF"}
+            </>
+          )}
         </button>
       </div>
     </div>
