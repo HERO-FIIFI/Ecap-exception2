@@ -4,6 +4,7 @@ import MappingPanel, { type Phase } from "./components/MappingPanel";
 import StatsRail from "./components/StatsRail";
 import ResultsTable from "./components/ResultsTable";
 import ActivityLog, { type LogEntry } from "./components/ActivityLog";
+import RiskLinker from "./components/RiskLinker";
 import { useReveal } from "./hooks/useReveal";
 import {
   buildDemoWorkbooks,
@@ -57,6 +58,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [serverOnline, setServerOnline] = useState<boolean | null>(null);
   const [engine, setEngine] = useState<Engine>("local");
+  const [mode, setMode] = useState<"diff" | "linker">("diff");
 
   const logId = useRef(0);
   const resultsRef = useRef<HTMLDivElement>(null);
@@ -378,6 +380,54 @@ export default function App() {
           </div>
         </div>
 
+        {/* ============ mode tabs (workbook sheets) ============ */}
+        <div className="mb-7 flex items-end gap-1" role="tablist" aria-label="Workspace mode">
+          <button
+            role="tab"
+            aria-selected={mode === "diff"}
+            onClick={() => setMode("diff")}
+            className={`relative -mb-px border border-b-0 px-5 pb-2.5 pt-2 font-mono text-[11px] font-semibold tracking-[0.18em] transition-colors ${
+              mode === "diff"
+                ? "border-line bg-ink-850 text-leaf"
+                : "border-transparent bg-ink-900/40 text-moss hover:text-fog"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <svg viewBox="0 0 14 14" className="h-3.5 w-3.5" fill="none" aria-hidden>
+                <path d="M2 4l3 3-3 3M7.5 11H12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              EXCEPTION DIFF
+            </span>
+            {mode === "diff" && <span className="absolute inset-x-0 top-0 h-0.5 bg-leaf" />}
+          </button>
+          <button
+            role="tab"
+            aria-selected={mode === "linker"}
+            onClick={() => setMode("linker")}
+            className={`relative -mb-px border border-b-0 px-5 pb-2.5 pt-2 font-mono text-[11px] font-semibold tracking-[0.18em] transition-colors ${
+              mode === "linker"
+                ? "border-line bg-ink-850 text-gold"
+                : "border-transparent bg-ink-900/40 text-moss hover:text-fog"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <svg viewBox="0 0 14 14" className="h-3.5 w-3.5" fill="none" aria-hidden>
+                <circle cx="4.5" cy="4.5" r="2.5" stroke="currentColor" strokeWidth="1.4" />
+                <circle cx="9.5" cy="9.5" r="2.5" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M6.3 6.3l1.4 1.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+              RISK LINKER
+            </span>
+            {mode === "linker" && <span className="absolute inset-x-0 top-0 h-0.5 bg-gold" />}
+          </button>
+          <div className="ml-2 flex-1 border-b border-line" />
+          <span className="pb-2.5 pl-3 font-mono text-[10px] tracking-[0.18em] text-moss">
+            {mode === "diff" ? "SHEET 1 · RECONCILIATION" : "SHEET 2 · CONTROL MAPPING"}
+          </span>
+        </div>
+
+        {mode === "diff" && (
+          <>
         {/* ============ lede + steps ============ */}
         <section className="mb-8 grid gap-6 lg:grid-cols-[1.5fr_1fr] lg:items-end">
           <div className="reveal in">
@@ -576,6 +626,12 @@ export default function App() {
               )}
             </div>
           </section>
+        )}
+          </>
+        )}
+
+        {mode === "linker" && (
+          <RiskLinker engine={engine} serverOnline={serverOnline} log={log} toast={showToast} />
         )}
 
         {/* ============ footer ============ */}

@@ -152,5 +152,226 @@ def compare():
             os.remove(comparison_path)
 
 
+# =====================================================================
+# Risk Linker — fuzzy matching between the ECAP baseline (issues) and
+# the control-testing framework (risks). Mirrors the client-side engine
+# in src/lib/fuzzy.ts so both engines grade identically.
+# =====================================================================
+
+import re
+import unicodedata
+from html import unescape
+
+STOPWORDS = set(
+    "a an and are as at be but by due for from has have if in into is it its of on or "
+    "that the their this to was were will with not no been being which who whom when "
+    "where while would could should may might can such than then there these those very "
+    "also per via upon over under both each any all some other more most less least own "
+    "same so too just only".split()
+)
+
+
+def _normalize(text):
+    s = str(text) if text is not None and not (isinstance(text, float) and math.isnan(text)) else ""
+    s = unescape(s)                      # named entities (&amp;, &nbsp;…)
+    s = re.sub(r'&#(\d+);', lambda m: ' ' if int(m.group(1)) in (10, 13, 65533) else chr(int(m.group(1))), s)
+    s = unicodedata.normalize('NFD', s)
+    s = ''.join(ch for ch in s if unicodedata.combining(ch) == 0)  # fold accents
+    s = s.lower()
+    s = re.sub(r'[^a-z0-9\s]', ' ', s)
+    s = re.sub(r'\s+', ' ', s).strip()
+    return s
+
+
+def _tokenize(text):
+    return [t for t in _normalize(text).split() if len(t) > 1 and t not in STOPWORDS]
+
+
+def _bigrams(tokens):
+    return {tokens[i] + ' ' + tokens[i + 1] for i in range(len(tokens) - 1)}
+
+
+def _jaccard(a, b):
+    sa, sb = set(a), set(b)
+    if not sa or not sb:
+        return 0.0
+    inter = len(sa & sb)
+    return inter / (len(sa) + len(sb) - inter)
+
+
+def _containment(a, b):
+    if not a:
+        return 0.0
+    sb = set(b)
+    return sum(1 for t in a if t in sb) / len(a)
+
+
+def _similarity(text_a, text_b):
+    ta, tb = _tokenize(text_a), _tokenize(text_b)
+    jac = _jaccard(ta, tb)
+    cont = max(_containment(ta, tb), _containment(tb, ta))
+    bg = _jaccard(list(_bigrams(ta)), list(_bigrams(tb)))
+    score = min(1.0, 0.45 * jac + 0.35 * cont + 0.4 * bg)
+    sb = set(tb)
+    matched = sorted({t for t in ta if t in sb})
+    return score, matched
+
+
+def _scope_affinity(base, control):
+    a, b = _tokenize(base), _tokenize(control)
+    if not a or not b:
+        return 0.0
+    return min(1.0, _jaccard(a, b) * 1.6 + _containment(a, b) * 0.4)
+
+
+def _grade(text_sim, scope_aff):
+    scope_aligned = scope_aff >= 0.55
+    scope_partial = scope_aff >= 0.3
+    score = text_sim * 0.75 + scope_aff * 0.25
+    if scope_aligned:
+        score = min(1.0, score * 1.15)
+    elif not scope_partial:
+        score = min(score, 0.3)
+    if scope_aligned and text_sim >= 0.45:
+        conf = 'High'
+    elif (scope_aligned and text_sim >= 0.2) or (scope_partial and text_sim >= 0.25):
+        conf = 'Medium'
+    elif text_sim >= 0.12:
+        conf = 'Low'
+    else:
+        conf = 'None'
+    return conf, score
+
+
+def _join_cols(row, cols):
+    return ' . '.join(str(row[c]) for c in cols if c in row and str(row[c]) not in ('', 'nan', 'None'))
+
+
+def _rationale(conf, n_terms, scope_aff):
+    if conf == 'None':
+        return 'No meaningful term overlap between the exception risk and any control-testing risk description.'
+    scope = ('department scope aligns' if scope_aff >= 0.55 else
+             'department scope partially overlaps' if scope_aff >= 0.3 else
+             'department scope differs')
+    strength = {'High': 'strong shared risk terminology',
+                'Medium': 'moderate shared terminology (some generic impact terms)',
+                'Low': 'weak overlap driven by generic impact wording'}[conf]
+    plural = '' if n_terms == 1 else 's'
+    return f'{n_terms} shared risk term{plural} · {scope} · {strength}.'
+
+
+@app.route('/fuzzy', methods=['POST', 'OPTIONS'])
+def fuzzy():
+    if request.method == 'OPTIONS':
+        return '', 204
+
+    if 'ecap' not in request.files or 'control' not in request.files:
+        return jsonify({'error': 'Both the ECAP baseline and control-testing files are required'}), 400
+
+    ecap_file = request.files['ecap']
+    control_file = request.files['control']
+    if ecap_file.filename == '' or control_file.filename == '':
+        return jsonify({'error': 'No file selected'}), 400
+    if not (allowed_file(ecap_file.filename) and allowed_file(control_file.filename)):
+        return jsonify({'error': 'Invalid file type. Only .xlsx or .xls allowed'}), 400
+
+    # --- column config posted by the console (auto-detected, overridable) ---
+    form = request.form
+    def cols(key, default):
+        raw = form.get(key, default)
+        return [c.strip() for c in raw.split(',') if c.strip()]
+
+    status_col = form.get('status_col', 'IssueStatus')
+    status_open = form.get('status_open_value', 'O').strip().lower()
+    ecap_text_cols = cols('ecap_text_cols', 'IssueDesc,IssueImpact,IssueRoot')
+    control_text_cols = cols('control_text_cols', 'RiskDescription,RiskDescriptionLong')
+    scope_base_col = form.get('scope_base_col', 'ImpBus')
+    scope_control_col = form.get('scope_control_col', 'EntityDescription')
+    ecap_ref_col = form.get('ecap_ref_col', 'IssueNo')
+    control_ref_col = form.get('control_ref_col', 'ControlReference')
+
+    ecap_path = os.path.join(app.config['UPLOAD_FOLDER'], 'fuzzy_' + secure_filename(ecap_file.filename))
+    control_path = os.path.join(app.config['UPLOAD_FOLDER'], 'fuzzy_' + secure_filename(control_file.filename))
+    ecap_file.save(ecap_path)
+    control_file.save(control_path)
+
+    try:
+        df_ecap = pd.read_excel(ecap_path)
+        df_control = pd.read_excel(control_path)
+
+        control = df_control.to_dict(orient='records')
+        prepared = []
+        for i, row in enumerate(control):
+            ref = str(row.get(control_ref_col, '')).strip()
+            prepared.append({
+                'i': i,
+                'label': ref or f'row {i + 1}',
+                'text': _join_cols(row, control_text_cols),
+                'scope': row.get(scope_control_col, ''),
+            })
+
+        open_rows = []
+        for row in df_ecap.to_dict(orient='records'):
+            st = str(row.get(status_col, '')).strip().lower()
+            if st in ('', 'nan') or not status_open or st == status_open:
+                open_rows.append(row)
+
+        linked = []
+        for idx, row in enumerate(open_rows):
+            ecap_text = _join_cols(row, ecap_text_cols)
+            base_scope = row.get(scope_base_col, '')
+            best = None
+            scored = []
+            for c in prepared:
+                text_sim, matched = _similarity(ecap_text, c['text'])
+                aff = _scope_affinity(base_scope, c['scope'])
+                conf, score = _grade(text_sim, aff)
+                scored.append({'index': c['i'], 'ref': c['label'], 'score': round(score, 4), 'confidence': conf})
+                cand = {
+                    'ecapIndex': idx, 'controlIndex': c['i'], 'controlRef': c['label'],
+                    'score': round(score, 4), 'textSim': round(text_sim, 4), 'scopeAffinity': round(aff, 4),
+                    'scopeAligned': aff >= 0.55, 'confidence': conf, 'rationale': '',
+                    'matchedTokens': matched, 'alternatives': [],
+                }
+                if best is None or cand['score'] > best['score']:
+                    best = cand
+            if best is None:
+                linked.append({
+                    'ecapIndex': idx, 'controlIndex': -1, 'controlRef': '—', 'score': 0, 'textSim': 0,
+                    'scopeAffinity': 0, 'scopeAligned': False, 'confidence': 'None',
+                    'rationale': 'No control-testing rows available to compare against.',
+                    'matchedTokens': [], 'alternatives': [],
+                })
+                continue
+            best['rationale'] = _rationale(best['confidence'], len(best['matchedTokens']), best['scopeAffinity'])
+            best['alternatives'] = [s for s in sorted(scored, key=lambda x: -x['score']) if s['index'] != best['controlIndex']][:3]
+            linked.append(best)
+
+        count = lambda c: sum(1 for m in linked if m['confidence'] == c)
+        result = {
+            'total': len(df_ecap),
+            'openTotal': len(open_rows),
+            'linked': linked,
+            'high': count('High'),
+            'medium': count('Medium'),
+            'low': count('Low'),
+            'none': count('None'),
+            'ecapHeaders': list(df_ecap.columns),
+            'controlHeaders': list(df_control.columns),
+            'ecapRefCol': ecap_ref_col,
+            'controlRefCol': control_ref_col,
+            'openRows': [{k: json_safe(v) for k, v in r.items()} for r in open_rows],
+        }
+        return jsonify(result)
+
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+    finally:
+        if os.path.exists(ecap_path):
+            os.remove(ecap_path)
+        if os.path.exists(control_path):
+            os.remove(control_path)
+
+
 if __name__ == '__main__':
     app.run(debug=True)
