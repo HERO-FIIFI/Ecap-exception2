@@ -226,7 +226,7 @@ export function buildDemoWorkbooks(): { baseline: Uint8Array; comparison: Uint8A
       Account: `ACCT-${1000 + Math.floor(rand() * 9000)}`,
       Description: DESCS[Math.floor(rand() * DESCS.length)],
       Amount: Math.round((rand() * 96000 + 120) * 100) / 100,
-      "Open Date": randomDate(rand),
+      Date: randomDate(rand),
       Owner: OWNERS[Math.floor(rand() * OWNERS.length)],
       Status: rand() > 0.82 ? "Pending review" : "Open",
     });
@@ -241,7 +241,7 @@ export function buildDemoWorkbooks(): { baseline: Uint8Array; comparison: Uint8A
       Account: r.Account,
       Description: r.Description,
       Amount: r.Amount,
-      "Open Date": r["Open Date"],
+      Date: r.Date,
       Owner: r.Owner,
       Status: "Cleared",
     }));
@@ -251,7 +251,7 @@ export function buildDemoWorkbooks(): { baseline: Uint8Array; comparison: Uint8A
       Account: `ACCT-${1000 + Math.floor(rand() * 9000)}`,
       Description: DESCS[Math.floor(rand() * DESCS.length)],
       Amount: Math.round((rand() * 40000 + 500) * 100) / 100,
-      "Open Date": randomDate(rand),
+      Date: randomDate(rand),
       Owner: OWNERS[Math.floor(rand() * OWNERS.length)],
       Status: "Cleared",
     });

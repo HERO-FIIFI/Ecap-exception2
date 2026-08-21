@@ -112,7 +112,11 @@ export default function App() {
     log(`reading "${file.name}" (${(file.size / 1024).toFixed(1)} KB)…`);
     try {
       const data = await parseWorkbookFile(file);
-      setter({ file, data, busy: false, error: null });
+      const next: Slot = { file, data, busy: false, error: null };
+      setter(next);
+      // sync mirrors immediately so a same-tick second load never reads stale state
+      if (which === "base") baseRef.current = next;
+      else compRef.current = next;
       log(`parsed "${file.name}" → sheet "${data.sheetName}", ${data.rows.length} rows × ${data.headers.length} cols`, "ok");
       applyAutoMapping(which === "base" ? data : null, which === "comp" ? data : null);
     } catch (e) {
@@ -130,6 +134,7 @@ export default function App() {
       const d = guessDateColumn(newBase);
       setKeyCol(k);
       setDateCol(d);
+      keyColRef.current = k;
       log(`auto-detected baseline columns — key: "${k}", date: "${d}"`);
       if (c) setCompKeyCol(guessComparisonKey(c, k));
     }
